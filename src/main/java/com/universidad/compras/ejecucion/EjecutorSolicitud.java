@@ -1,6 +1,8 @@
 package com.universidad.compras.ejecucion;
 
 import com.universidad.compras.modelo.Solicitud;
+import com.universidad.compras.notificacion.NotificadorCambioEstado;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -16,11 +18,25 @@ import java.util.Map;
  * inspeccionarse después. Deshacer actúa solo sobre la última operación
  * ejecutada, de forma independiente de las anteriores: cada comando sabe
  * revertirse a sí mismo sin afectar a los demás.
+ *
+ * ejecutarReservaYOrden() es también un punto de cambio de estado de la
+ * solicitud (a EJECUTADA): dispara el NotificadorCambioEstado (Necesidad
+ * 3) sin que los comandos individuales conozcan a los observadores.
  */
 @Service
 public class EjecutorSolicitud {
 
     private final Map<String, List<OperacionEjecucion>> historialPorSolicitud = new HashMap<>();
+    private final NotificadorCambioEstado notificador;
+
+    public EjecutorSolicitud() {
+        this(new NotificadorCambioEstado());
+    }
+
+    @Autowired
+    public EjecutorSolicitud(NotificadorCambioEstado notificador) {
+        this.notificador = notificador;
+    }
 
     public void ejecutarOperacion(Solicitud solicitud, OperacionEjecucion operacion) {
         operacion.ejecutar();
@@ -51,10 +67,14 @@ public class EjecutorSolicitud {
      */
     public void ejecutarReservaYOrden(Solicitud solicitud, PresupuestoService presupuestoService,
                                        OrdenCompraService ordenCompraService, String proveedor) {
+        String estadoAnterior = solicitud.getEstado();
+
         ejecutarOperacion(solicitud,
                 new ReservarPresupuestoCommand(presupuestoService, solicitud.getCentroCosto(), solicitud.getMonto()));
         ejecutarOperacion(solicitud,
                 new GenerarOrdenCompraCommand(ordenCompraService, solicitud.getId(), proveedor));
         solicitud.setEstado("EJECUTADA");
+
+        notificador.notificar(solicitud, estadoAnterior);
     }
 }
